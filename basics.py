@@ -19,13 +19,29 @@ def score_email(email_text):
     else:
         print("Looks to be safe!")
     return score
-email = input("Paste an email: ").lower()
-finalscore = score_email(email)
-print("total redflags: ", finalscore)
-if finalscore >= 1:
-    print("Sending to Gemini for deeper analysis...")
-    response = client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=f"Analyze this email for phishing in 2 sentences: {email}"
-    )
-    print(response.text)
+def extract_urls(email_text):
+    urls = []
+    words = email_text.split()
+    for word in words:
+        if "http" in word or "www." in word:
+            urls.append(word)
+    return urls
+while True:
+    email = input("Paste an email (or type 'quit'): ").lower()
+    if email == quit:
+        break
+    finalscore = score_email(email)
+    print("total redflags: ", finalscore)
+    found_urls = extract_urls(email)
+    print("Extracted URLs:", found_urls)
+    if finalscore >= 1 or len(found_urls) >= 1:
+        print("Sending to Gemini for deeper analysis...")
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=f"Analyze this email for phishing in 2 sentences. Email: {email} | URLs {found_urls}"
+            )
+            print(response.text)
+        except Exception as e:
+            print("Gemini is temporarily unavailable. Relying on local score only.")
+            print("Error details:", e)
