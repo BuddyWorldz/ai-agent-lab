@@ -1,11 +1,14 @@
 import re
 from typing import Dict, Any, List
 
+from networkx import hits
+from questionary import text
+
 # Exact blocklist from PRD.md
 PHI_KEYWORDS = [
     "insurance", "member id", "policy #", "dob", "date of birth",
     "ssn", "prescription", "medication", "diagnosis", "symptom",
-    "infection", "pain", "rash", "pregnant", "allergy", "surgery"
+    "infection", "pain", "rash", "pregnant", "allergy", "surgery", "swelling", "bleeding", "bruising", "rash", "infection", "prescription", "prescribed", "medication", "dosage", "mg", "allergic"
 ]
 
 URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
@@ -18,6 +21,9 @@ def extract_iocs(text: str) -> List[str]:
     urls = URL_PATTERN.findall(text)
     ips = IP_PATTERN.findall(text)
     domains = DOMAIN_PATTERN.findall(text)
+    ALLOWED_DOMAINS = {"gmail.com", "yahoo.com", "outlook.com", "icloud.com", "hotmail.com"}
+    # Filter out allowed domains
+    domains = [d for d in domains if d.lower() not in ALLOWED_DOMAINS]
     # Deduplicate while preserving order
     return list(dict.fromkeys(urls + ips + domains))
 
@@ -28,8 +34,12 @@ def detect_phi(text: str) -> List[str]:
     for term in PHI_KEYWORDS:
         # Word-boundary match so "pain" doesn't match "painting"
         pattern = rf"\b{re.escape(term)}\b" if term[-1].isalnum() else re.escape(term)
-        if re.search(pattern, text, re.IGNORECASE):
+        if re.search(pattern, text, re.IGNORECASE,):
             matches.append(term)
+        if re.search(r"\b\d{3}-\d{2}-\d{4}\b", text):
+            matches.append("ssn_pattern")
+    if re.search(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b", text):
+        matches.append("date_pattern")
     return matches
 
 
