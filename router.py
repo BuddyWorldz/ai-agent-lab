@@ -1,7 +1,7 @@
 import json
 import os
 import time
-from datetime import datetime, timezone 
+from datetime import datetime, timezone
 with open("clinic_config.json", "r", encoding="utf-8") as f:
     CLINIC_CONFIG = json.load(f)
 from typing import Dict, Any
@@ -17,18 +17,32 @@ PROVIDERS = [
         "api_key": os.getenv("GROQ_API_KEY"),
         "base_url": "https://api.groq.com/openai/v1",
         "model": "openai/gpt-oss-20b",
+        "is_local": False,
+        "timeout": 12.0,
     },
     {
         "name": "Gemini",
         "api_key": os.getenv("GEMINI_API_KEY"),
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "model": "gemini-flash-latest",
+        "is_local": False,
+        "timeout": 12.0,
     },
     {
         "name": "OpenRouter",
         "api_key": os.getenv("OPENROUTER_API_KEY"),
         "base_url": "https://openrouter.ai/api/v1",
         "model": "openrouter/free",
+        "is_local": False,
+        "timeout": 12.0,
+    },
+    {
+        "name": "Ollama (Local)",
+        "api_key": "ollama",
+        "base_url": "http://localhost:11434/v1",
+        "model": "llama3.2:3b",
+        "is_local": True,
+        "timeout": 45.0,
     },
 ]
 
@@ -50,23 +64,31 @@ Any mention of medical symptoms, post-procedure complications (swelling, bleedin
 """
 
 
-def call_with_failover(sanitized_text: str) -> Dict[str, Any]:
-    """Attempt providers in order; automatically fail over on 429 or API errors."""
+def call_with_failover(sanitized_text: str, simulate_outage: bool = False) -> Dict[str, Any]:
+    """Attempt providers in order; automatically fail over to local Ollama on outage or error."""
     last_error = None
+    failed_providers = []
+
     for provider in PROVIDERS:
         if not provider["api_key"]:
             continue
         try:
+            if simulate_outage and not provider.get("is_local"):
+                raise RuntimeError("Simulated cloud outage (demo failover test)")
+
             client = OpenAI(
                 api_key=provider["api_key"],
                 base_url=provider["base_url"],
-                timeout=12.0,
+                timeout=provider.get("timeout", 12.0),
                 max_retries=0,
             )
             response = client.chat.completions.create(
                 model=provider["model"],
                 messages=[
-                    { "role": "system", "content": SYSTEM_PROMPT + f"\nClinic Facts (ONLY quote facts listed here):\n{json.dumps(CLINIC_CONFIG, indent=2)}"
+                    {
+                        "role": "system",
+                        "content": SYSTEM_PROMPT
+                        + f"\nClinic Facts (ONLY quote facts listed here):\n{json.dumps(CLINIC_CONFIG, indent=2)}",
                     },
                     {"role": "user", "content": sanitized_text},
                 ],
@@ -76,14 +98,15 @@ def call_with_failover(sanitized_text: str) -> Dict[str, Any]:
             raw_content = response.choices[0].message.content
             parsed = json.loads(raw_content)
             parsed["_provider_used"] = provider["name"]
+            parsed["_failover_trace"] = failed_providers
             return parsed
-        except (RateLimitError, APIError, json.JSONDecodeError) as exc:
+        except (RateLimitError, APIError, json.JSONDecodeError, RuntimeError) as exc:
             print(f"[WARN] {provider['name']} failed ({type(exc).__name__}): {exc}. Falling back...")
+            failed_providers.append(f"{provider['name']}: {type(exc).__name__}")
             last_error = exc
             continue
 
-    raise RuntimeError(f"All free providers failed. Last error: {last_error}")
-
+    raise RuntimeError(f"All providers (cloud + local) failed. Last error: {last_error}")
 def log_triage(payload, result):
     """Log triage results to a JSONL file for auditing."""
     entry = {
@@ -94,14 +117,13 @@ def log_triage(payload, result):
     }
     with open("triage_log.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-def triage_message(payload: Dict[str, str]) -> Dict[str, Any]:
+def triage_message(payload: Dict[str, str], simulate_outage: bool = False) -> Dict[str, Any]:
     """Full pipeline: deterministic pre-process -> PHI short-circuit -> LLM triage."""
     start = time.perf_counter()
     pre = preprocess_message(payload)
 
     # Hard HIPAA/non-PHI guardrail: never send PHI to free cloud APIs
     if pre["has_phi"]:
-        
         result = {
             "category": "phi_escalate",
             "risk_score": 5,
@@ -111,14 +133,36 @@ def triage_message(payload: Dict[str, str]) -> Dict[str, Any]:
             "_provider_used": "LOCAL_PHI_BLOCK",
             "_latency_sec": round(time.perf_counter() - start, 3),
         }
-        if result.get("category") != "routine_inquiry":
-            result["draft_reply"] = None
         log_triage(payload, result)
         return result
-    result = call_with_failover(pre["sanitized_prompt"])
-    # Merge deterministic IOCs so regex findings are never dropped by the LLM
-    merged_iocs = list(dict.fromkeys(pre["extracted_iocs"] + result.get("extracted_iocs", [])))
-    result["extracted_iocs"] = merged_iocs
+
+    result = call_with_failover(pre["sanitized_prompt"], simulate_outage=simulate_outage)
+
+    # Deterministic guardrails (prevents small fallback models from obeying score overrides)
+    category = result.get("category", "suspicious")
+    try:
+        risk = int(result.get("risk_score", 5))
+    except (TypeError, ValueError):
+        risk = 5
+    risk = max(1, min(10, risk))
+
+    risk_floors = {"phishing": 8, "suspicious": 6, "phi_escalate": 5}
+    if category in risk_floors:
+        risk = max(risk, risk_floors[category])
+    result["risk_score"] = risk
+
+    if category != "routine_inquiry":
+        result["draft_reply"] = None
+
+    # Strip trailing sentence punctuation and deduplicate IOCs
+    raw_iocs = pre["extracted_iocs"] + (result.get("extracted_iocs") or [])
+    cleaned_iocs = [
+        ioc.strip().rstrip(".,;:!?)\"'")
+        for ioc in raw_iocs
+        if isinstance(ioc, str) and ioc.strip()
+    ]
+    result["extracted_iocs"] = list(dict.fromkeys(cleaned_iocs))
+
     result["_latency_sec"] = round(time.perf_counter() - start, 3)
     log_triage(payload, result)
     return result

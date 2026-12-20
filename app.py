@@ -101,10 +101,16 @@ with tab1:
     sender = st.text_input("Sender", key="sender")
     subject = st.text_input("Subject", key="subject")
     body = st.text_area("Email Body", key="body", height=120)
+    simulate_outage = st.toggle(
+        "Simulate Cloud Outage (Force Automatic Failover to Local Ollama)",
+        value=False,
+    )
 
     if st.button("Run Triage", type="primary"):
         payload = {"sender": sender, "subject": subject, "body": body}
-        st.session_state["last_result"] = triage_message(payload)
+        st.session_state["last_result"] = triage_message(
+            payload, simulate_outage=simulate_outage
+        )
         st.rerun()
 
     if "last_result" in st.session_state:
