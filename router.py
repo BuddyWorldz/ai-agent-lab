@@ -108,7 +108,15 @@ def call_with_failover(sanitized_text: str, simulate_outage: bool = False) -> Di
             last_error = exc
             continue
 
-    raise RuntimeError(f"All providers (cloud + local) failed. Last error: {last_error}")
+    return {
+        "category": "suspicious",
+        "risk_score": 6,
+        "extracted_iocs": [],
+        "summary": "Cloud APIs unavailable and local Ollama is not running in this hosted demo. Escalated safely to staff (full local llama3.2:3b failover runs on-prem).",
+        "draft_reply": None,
+        "_provider_used": "SAFE_OFFLINE_FALLBACK",
+        "_failover_trace": failed_providers,
+    }
 def log_triage(payload, result):
     """Log triage results to a JSONL file for auditing."""
     entry = {
