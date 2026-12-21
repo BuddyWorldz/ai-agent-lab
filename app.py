@@ -218,6 +218,51 @@ with st.sidebar:
             triage_message(email)
         st.session_state.pop("last_result", None)
         st.rerun()
+    st.divider()
+    st.header("Live Gmail Sync")
+
+    try:
+        from gmail_connector import sync_unread_inbox
+        gmail_pkg_available = True
+    except ImportError:
+        gmail_pkg_available = False
+
+    has_oauth_files = os.path.exists("credentials.json") or os.path.exists("token.json")
+
+    if gmail_pkg_available and has_oauth_files:
+        gmail_query = st.text_input(
+            "Gmail Filter",
+            value="in:inbox category:primary is:unread",
+            help="Tip: add 'from:someone@gmail.com' when testing on a personal inbox.",
+        )
+        max_sync = st.slider("Max emails per sync", 1, 10, 5)
+
+        if st.button("Sync Live Gmail Inbox", type="primary", use_container_width=True):
+            with st.spinner("Polling Gmail & running triage..."):
+                try:
+                    synced = sync_unread_inbox(max_results=max_sync, query=gmail_query)
+                    if synced:
+                        drafts_made = sum(1 for item in synced if item.get("draft_created"))
+                        st.session_state["gmail_sync_status"] = (
+                            "success",
+                            f"Synced {len(synced)} email(s) — {drafts_made} Gmail draft(s) created.",
+                        )
+                    else:
+                        st.session_state["gmail_sync_status"] = (
+                            "info",
+                            "No new untriaged unread emails matched that filter.",
+                        )
+                except Exception as e:
+                    st.session_state["gmail_sync_status"] = ("error", f"Gmail sync failed: {e}")
+            st.rerun()
+
+        if "gmail_sync_status" in st.session_state:
+            level, msg = st.session_state["gmail_sync_status"]
+            getattr(st, level)(msg)
+    else:
+        st.caption("Connects via OAuth (`gmail.modify`) for local & clinic deployments.")
+        st.button("Sync Live Gmail Inbox", disabled=True, use_container_width=True)
+        st.info("Disabled on public cloud demo (requires local clinic OAuth token).")
 with tab4:
     st.subheader("Automated Red-Team & Failover Validation")
     report_path = "red_team_report.json"

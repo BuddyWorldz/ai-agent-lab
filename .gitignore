@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 triage_log.jsonl
 decisions_log.jsonl
+credentials.json
+token.json
