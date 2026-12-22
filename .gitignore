@@ -6,3 +6,5 @@ triage_log.jsonl
 decisions_log.jsonl
 credentials.json
 token.json
+triagelab.db*
+gmail_drafts.json

@@ -5,7 +5,13 @@
   "services": {
     "HydraFacial": "Starts at $199 (45 min)",
     "Chemical Peel": "Starts at $150 (30 min)",
-    "Microneedling": "Starts at $325 (60 min)"
+    "Microneedling": "Starts at $325 (60 min)",
+    "Botox": "Starts at $12/unit (min 20 units)"
   },
-  "after_hours_note": "Our front desk will confirm exact appointment slots first thing next business day."
+  "after_hours_note": "Our front desk will confirm exact appointment slots first thing next business day.",
+  "avg_lead_value_usd": 350,
+  "auto_send_enabled": false,
+  "auto_send_max_risk": 2,
+  "auto_send_first_turn_only": true,
+  "staff_pin": ""
 }
