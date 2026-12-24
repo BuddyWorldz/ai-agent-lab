@@ -10,7 +10,7 @@ from router import triage_message
 load_dotenv()
 db.init_db()
 st.set_page_config(
-    page_title="TriageLab | Clinic AI Triage & Security",
+    page_title="Vigiel | Clinic AI Triage & Security",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -211,7 +211,7 @@ gmail_pill = "Live Gmail OAuth Connected" if gmail_connected else "Sandbox Mode 
 st.markdown(
     f"""
     <div class="hero-card">
-        <div class="hero-title">TriageLab — Clinic Inbox Triage &amp; Security</div>
+        <div class="hero-title">Vigiel — Clinic Inbox Triage &amp; Security</div>
         <div class="hero-subtitle">
             Automated lead drafting, zero-cloud PHI blocking, and deterministic prompt-injection defense for independent clinics.
         </div>
@@ -306,7 +306,7 @@ with tab1:
             st.json(res)
 @st.fragment(run_every=30)
 def render_approval_queue():
-    st.caption("Auto-refreshes every 30 seconds from SQLite (`triagelab.db`).")
+    st.caption("Auto-refreshes every 30 seconds from SQLite (`vigiel.db`).")
     queue_filter = st.radio(
         "Filter Queue",
         ["All", "Pending Review", "Threats & PHI", "Leads Only"],
@@ -491,13 +491,13 @@ with tab3:
     r3.metric("Est. Lead Pipeline", f"${est_pipeline:,}")
     r4.metric("PHI & Threats Shielded", roi["phi_shielded"] + roi["threats_quarantined"])
 
-    report_md = f"""# {clinic_cfg.get('clinic_name', 'Clinic')} — TriageLab Weekly ROI & Security Report
+    report_md = f"""# {clinic_cfg.get('clinic_name', 'Clinic')} — Vigiel Weekly ROI & Security Report
 **Reporting Period:** Last {days_window} Days | **Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M')}
 
 ## Lead Conversion & Speed-to-Lead
 - **Total Emails Triaged:** {roi['total_triaged']}
 - **New Patient Leads Captured:** {roi['leads_captured']}
-- **Leads Replied via TriageLab:** {roi['leads_sent']}
+- **Leads Replied via Vigiel:** {roi['leads_sent']}
 - **Average Response Time:** {resp_label}
 - **Estimated Patient Pipeline Protected (@ ${lead_val}/lead):** ${est_pipeline:,}
 
@@ -510,7 +510,7 @@ with tab3:
     st.download_button(
         "Download Owner ROI Report (.md)",
         data=report_md,
-        file_name=f"triagelab_roi_report_{datetime.now().strftime('%Y%m%d')}.md",
+        file_name=f"vigiel_roi_report_{datetime.now().strftime('%Y%m%d')}.md",
         mime="text/markdown",
         type="primary",
     )

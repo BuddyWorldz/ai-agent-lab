@@ -17,7 +17,7 @@ GMAIL_QUERY = os.getenv(
 def run_poller():
     db.init_db()
     print(
-        f"TriageLab Poller started (every {POLL_INTERVAL_SECONDS}s | "
+        f"Vigiel Poller started (every {POLL_INTERVAL_SECONDS}s | "
         f"SLA nudge after {SLA_NUDGE_MINUTES}m). Press Ctrl+C to stop."
     )
     while True:
