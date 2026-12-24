@@ -6,19 +6,16 @@ from email.message import EmailMessage
 from email.utils import parseaddr
 from typing import Any, Dict, List, Optional, Tuple
 
+from dotenv import load_dotenv
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-def load_gmail_credentials():
-    b64_token = os.getenv("GOOGLE_TOKEN_B64")
-    if b64_token:
-        token_info = json.loads(base64.b64decode(b64_token).decode("utf-8"))
-        return Credentials.from_authorized_user_info(token_info, SCOPES)
-    return Credentials.from_authorized_user_file("token.json", SCOPES)
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
 import db
 from router import triage_message
+
+load_dotenv()
 
 # Least-privilege scope: read, label, archive, create & send drafts (cannot permanently delete)
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
@@ -44,11 +41,19 @@ NOREPLY_PATTERNS = (
 )
 
 
-def get_gmail_service():
-    """Authenticate locally via OAuth and return an authorized Gmail API service."""
-    creds = None
+def load_gmail_credentials() -> Optional[Credentials]:
+    b64_token = os.getenv("GOOGLE_TOKEN_B64")
+    if b64_token:
+        token_info = json.loads(base64.b64decode(b64_token).decode("utf-8"))
+        return Credentials.from_authorized_user_info(token_info, SCOPES)
     if os.path.exists("token.json"):
-        creds = Credentials.from_authorized_user_file("token.json", SCOPES)
+        return Credentials.from_authorized_user_file("token.json", SCOPES)
+    return None
+
+
+def get_gmail_service():
+    """Authenticate via env token or local OAuth and return an authorized Gmail API service."""
+    creds = load_gmail_credentials()
 
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
@@ -60,12 +65,11 @@ def get_gmail_service():
                 )
             flow = InstalledAppFlow.from_client_secrets_file("credentials.json", SCOPES)
             creds = flow.run_local_server(port=0)
-        with open("token.json", "w", encoding="utf-8") as token_file:
-            token_file.write(creds.to_json())
+        if not os.getenv("GOOGLE_TOKEN_B64"):
+            with open("token.json", "w", encoding="utf-8") as token_file:
+                token_file.write(creds.to_json())
 
     return build("gmail", "v1", credentials=creds)
-
-
 def ensure_labels(service) -> Dict[str, str]:
     """Ensure the AI triage & replied labels exist in Gmail and return ONLY those label IDs."""
     existing = service.users().labels().list(userId="me").execute().get("labels", [])
@@ -198,6 +202,66 @@ def can_auto_send(
     if is_noreply_address(reply_target):
         return False
     return True
+WEBFORM_SENDERS = (
+    "wix",
+    "wixsite",
+    "squarespace",
+    "wordpress",
+    "wpforms",
+    "jotform",
+    "typeform",
+    "webflow",
+    "gravityforms",
+    "formspree",
+    "hubspot",
+    "godaddy",
+    "secureserver",
+    "contactform",
+    "forms@",
+    "mailer@",
+    "website@",
+)
+
+
+def is_webform_sender(addr_header: str) -> bool:
+    """Return whether an address appears to be a website form notification."""
+    _, email_addr = parseaddr(addr_header)
+    email_lower = email_addr.lower()
+    return bool(email_lower) and any(pattern in email_lower for pattern in WEBFORM_SENDERS)
+
+
+LABELED_EMAIL_RE = re.compile(
+    r"(?i)(?:e-?mail(?:\s*address)?|contact\s*email|reply\s*to)\s*[:\-]\s*<?([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})>?"
+)
+
+
+def extract_webform_email(body: str, own_email: str = "") -> Optional[str]:
+    """Extract a visitor's email address from a website form notification."""
+    text = body or ""
+    own_lower = (own_email or "").strip().lower()
+
+    def _valid(addr: str) -> Optional[str]:
+        cleaned = addr.strip().lower().rstrip(".,;:>")
+        if (
+            not cleaned
+            or cleaned == own_lower
+            or is_noreply_address(cleaned)
+            or is_webform_sender(cleaned)
+        ):
+            return None
+        return cleaned
+
+    for match in LABELED_EMAIL_RE.finditer(text):
+        found = _valid(match.group(1))
+        if found:
+            return found
+
+    for candidate in re.findall(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", text):
+        found = _valid(candidate)
+        if found:
+            return found
+
+    return None
 
 
 def get_thread_context(
@@ -376,8 +440,12 @@ def sync_unread_inbox(
         if my_email and sender_email.lower() == my_email:
             continue
 
-        reply_target = reply_to if reply_to else sender
         body = extract_body(full_msg.get("payload", {})) or full_msg.get("snippet", "")
+        reply_target = reply_to if reply_to else sender
+        if is_noreply_address(reply_target) or is_webform_sender(reply_target):
+            extracted_lead = extract_webform_email(body, own_email=my_email)
+            if extracted_lead:
+                reply_target = extracted_lead
         thread_id = full_msg["threadId"]
         gmail_url = f"https://mail.google.com/mail/u/0/#all/{thread_id}"
 
