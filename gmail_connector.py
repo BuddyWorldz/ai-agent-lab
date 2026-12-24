@@ -8,6 +8,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
+def load_gmail_credentials():
+    b64_token = os.getenv("GOOGLE_TOKEN_B64")
+    if b64_token:
+        token_info = json.loads(base64.b64decode(b64_token).decode("utf-8"))
+        return Credentials.from_authorized_user_info(token_info, SCOPES)
+    return Credentials.from_authorized_user_file("token.json", SCOPES)
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
@@ -171,8 +177,11 @@ def can_auto_send(
     has_thread_context: bool,
     reply_target: str,
     settings: Dict[str, Any],
+    
 ) -> bool:
     """Deterministic 6-gate check before allowing unattended auto-send."""
+    if os.getenv("PILOT_DRAFT_ONLY", "true").lower() == "true":
+        return False
     if not settings.get("auto_send_enabled", False):
         return False
     if category != "routine_inquiry":
@@ -189,6 +198,7 @@ def can_auto_send(
     if is_noreply_address(reply_target):
         return False
     return True
+
 
 def get_thread_context(
     service,

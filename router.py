@@ -2,6 +2,8 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+
+from questionary import prompt
 def load_clinic_config() -> Dict[str, Any]:
     with open("clinic_config.json", "r", encoding="utf-8") as f:
         return json.load(f)
@@ -75,8 +77,10 @@ def call_with_failover(sanitized_text: str, simulate_outage: bool = False) -> Di
     """Attempt providers in order; automatically fail over to local Ollama on outage or error."""
     last_error = None
     failed_providers = []
-
+    local_only = os.getenv("LOCAL_ONLY_MODE", "false").lower() == "true"
     for provider in PROVIDERS:
+        if local_only and "ollama" not in provider["name"].lower():
+            continue
         if not provider["api_key"]:
             continue
         try:
